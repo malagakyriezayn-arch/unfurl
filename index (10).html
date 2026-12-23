@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unfurl: every flag has a story</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;800&display=swap" rel="stylesheet">
+<style>
+:root{--sky:#e4eefb;--paper:#fff;--ink:#10234a;--line:#b9cbe6;--signal:#d7263d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--sky:#0d1a33;--paper:#152647;--ink:#eaf1ff;--line:#34496f;--signal:#ff6b7d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+main,header{max-width:1000px;margin:auto;padding:16px}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--signal);outline-offset:2px}
+.logo{font-weight:800;font-size:1.4rem;text-decoration:none}
+h1{font-size:clamp(2.6rem,10vw,5.5rem);line-height:.95;margin:32px 0 16px}
+input{width:100%;padding:14px;font:inherit;border:2px solid var(--ink);background:var(--paper);color:var(--ink)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}
+button{font:inherit;padding:6px 12px;background:none;color:inherit;border:1px solid var(--line);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--sky)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:24px 16px}
+.grid a{text-decoration:none;border-left:4px solid var(--ink);padding-bottom:4px}
+.grid img{display:block;width:100%;aspect-ratio:3/2;object-fit:contain;background:var(--paper)}
+.grid span{display:block;padding:6px 8px 0}
+.big{max-width:100%;width:640px;border-left:8px solid var(--ink)}
+#map{position:fixed;inset:0;width:100%;height:100%;background:var(--sky);touch-action:none}
+#map path{fill:var(--paper);stroke:var(--ink);stroke-width:.6;vector-effect:non-scaling-stroke}
+#map .on{cursor:pointer}
+#map circle{fill:var(--signal)}
+#map path.on:hover,#map path.sel{fill:var(--signal)}
+.bar{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:8px;align-items:center}
+.bar a.logo{background:var(--paper);padding:8px 12px}
+.bar input{flex:1;min-width:0;max-width:360px;padding:10px}
+.bar button,#card{background:var(--paper);color:var(--ink)}
+.bar button{padding:10px}
+#card{position:fixed;left:12px;bottom:24px;display:flex;gap:12px;align-items:center;padding:12px;border:2px solid var(--ink);text-decoration:none;max-width:calc(100% - 24px)}
+#card img{width:96px}
+#list{position:fixed;inset:68px 0 0;overflow:auto;background:var(--sky);padding:0 16px 24px}
+#map path{transition:fill .3s}
+#map .ring{fill:none;stroke:var(--signal);stroke-width:3;vector-effect:non-scaling-stroke;pointer-events:none}
+#card{animation:pop .45s cubic-bezier(.2,1.4,.4,1)}
+#card img{transform-origin:left;animation:wave 1s .3s ease-in-out}
+@keyframes pop{from{opacity:0;transform:translateY(40px) scale(.9)}}
+@keyframes wave{25%{transform:perspective(200px) rotateY(-28deg)}55%{transform:perspective(200px) rotateY(16deg)}80%{transform:perspective(200px) rotateY(-6deg)}}
+@media(prefers-reduced-motion:reduce){#card,#card img{animation:none}#map path{transition:none}}
+.big{animation:unfurl .9s ease-out}
+#flag section{animation:rise .6s .5s both}
+@keyframes unfurl{from{clip-path:inset(0 100% 0 0);transform:perspective(800px) rotateY(-30deg)}to{clip-path:inset(0)}}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}}
+#flag textarea,#flag .row input{width:100%;padding:10px;font:inherit;border:1px solid var(--line);background:var(--paper);color:var(--ink);margin-bottom:6px}
+.row{border-left:4px solid var(--ink);padding-left:12px;margin-bottom:16px}
+.text{white-space:pre-wrap}
+.row img{display:block;max-width:100%;max-height:420px;margin:8px 0}
+@media(prefers-reduced-motion:reduce){.big,#flag section{animation:none}}
+#msg{position:fixed;top:45%;width:100%;text-align:center;pointer-events:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="home">
+  <svg id="map" role="img" aria-label="World map. Search or use the list to choose a country."></svg>
+  <p id="msg">Loading the map…</p>
+  <div class="bar">
+    <a class="logo" href="#">Unfurl</a>
+    <input id="q" type="search" placeholder="Search for a country" aria-label="Search for a country">
+    <button id="toggle">All flags</button>
+  </div>
+  <div id="list" hidden>
+    <div class="tabs" id="tabs"></div>
+    <div class="grid" id="grid"></div>
+    <p id="none" hidden>No country matches. Try another spelling or choose All.</p>
+  </div>
+  <a id="card" hidden></a>
+</div>
+<main id="flag" hidden></main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+const regions = {
+ Africa:'dz ao bj bw bf bi cv cm cf td km cg cd ci dj eg gq er sz et ga gm gh gn gw ke ls lr ly mg mw ml mr mu ma mz na ne ng rw st sn sc sl so za ss sd tz tg tn ug zm zw',
+ Asia:'af am az bh bd bt bn kh cn cy ge in id ir iq il jp jo kz kw kg la lb my mv mn mm np kp om pk ph qa sa sg kr lk sy tj th tl tr tm ae uz vn ye',
+ Europe:'al ad at by be ba bg hr cz dk ee fi fr de gr hu is ie it lv li lt lu mt md mc me nl mk no pl pt ro ru sm rs sk si es se ch ua gb',
+ 'North America':'ag bs bb bz ca cr cu dm do sv gd gt ht hn jm mx ni pa kn lc vc tt us',
+ 'South America':'ar bo br cl co ec gy py pe sr uy ve',
+ Oceania:'au fj ki mh fm nr nz pw pg ws sb to tv vu'
+};
+// Add more stories here: code: 'text'
+const stories = {
+ jp:'The red disc stands for the sun. A 1999 law made this design the official national flag.',
+ ca:'The maple leaf flag was first flown officially on 15 February 1965.',
+ np:'The only national flag that is not a rectangle or square: two stacked triangles.',
+ ch:'A white cross on a red square. It is one of two square national flags, with Vatican City.',
+ dk:'Known as the Dannebrog, it is one of the oldest national flags still in use.'
+};
+const names = new Intl.DisplayNames(['en'],{type:'region'});
+const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]+/g,'-').replace(/^-|-$/g,'');
+const flags = Object.entries(regions).flatMap(([region,codes]) => codes.split(' ').map(code => {
+  const name = names.of(code.toUpperCase());
+  return {code,region,name,id:slug(name)};
+})).sort((a,b) => a.name.localeCompare(b.name));
+const $ = id => document.getElementById(id);
+const img = (f,w) => `https://flagcdn.com/w${w}/${f.code}.png`;
+let region = 'All';
+
+function draw(){
+  const q = slug($('q').value);
+  const list = flags.filter(f => (region==='All' || f.region===region) && f.id.includes(q));
+  $('grid').innerHTML = list.map(f => `<a href="#${f.id}"><img loading="lazy" src="${img(f,320)}" alt=""><span>${f.name}</span></a>`).join('');
+  $('none').hidden = list.length > 0;
+}
+['All',...Object.keys(regions)].forEach(r => {
+  const b = document.createElement('button');
+  b.textContent = r;
+  b.setAttribute('aria-pressed', r===region);
+  b.onclick = () => {
+    region = r;
+    [...$('tabs').children].forEach(x => x.setAttribute('aria-pressed', x===b));
+    draw();
+  };
+  $('tabs').append(b);
+});
+// Editor: open the site with ?edit at the end of the address
+const editing = new URLSearchParams(location.search).has('edit');
+let published = {}, drafts = {};
+try { drafts = JSON.parse(localStorage.getItem('unfurl')) || {}; } catch {}
+const esc = t => String(t || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const entry = code => ({desc:stories[code] || '', symbols:[], history:[], ...published[code], ...drafts[code]});
+const kinds = {symbols:['name','Symbol','Add symbol'], history:['year','Year or date','Add dated entry']};
+
+function save(code, data){
+  drafts[code] = data;
+  let note = 'Saved in this browser. Download stories.json to publish.';
+  try { localStorage.setItem('unfurl', JSON.stringify(drafts)); }
+  catch { note = 'This browser cannot save. Download stories.json before leaving.'; }
+  if($('status')) $('status').textContent = note;
+}
+function section(kind, data){
+  const [key,label,add] = kinds[kind], title = kind === 'symbols' ? 'Symbols' : 'History and changes';
+  const past = kind === 'history';
+  const picture = r => r.image ? `<img src="${esc(r.image)}" alt="${esc(r.caption || r.title || 'Image for this entry')}">` : '';
+  const at = (i,f) => `data-k="${kind}" data-i="${i}" data-f="${f}"`;
+  const head = (r,i) => past ? `<input ${at(i,'title')} value="${esc(r.title)}" placeholder="Title, such as New design adopted" aria-label="Title">` : '';
+  const upload = (r,i) => past ? `${picture(r)}<p><label>Image <input type="file" accept="image/*" data-photo="${i}"></label></p>${r.image ? `<input ${at(i,'caption')} value="${esc(r.caption)}" placeholder="Caption and image credit" aria-label="Caption"><button data-noimg="${i}">Remove image</button> ` : ''}` : '';
+  // visitors see dated entries oldest first
+  const list = past && !editing ? [...data[kind]].sort((a,b) => (parseInt(String(a.year).match(/\d{3,4}/)) || 9999) - (parseInt(String(b.year).match(/\d{3,4}/)) || 9999)) : data[kind];
+  const rows = list.map((r,i) => editing
+    ? `<div class="row"><input data-k="${kind}" data-i="${i}" data-f="${key}" value="${esc(r[key])}" placeholder="${label}" aria-label="${label}">${head(r,i)}<textarea data-k="${kind}" data-i="${i}" data-f="text" rows="3" placeholder="Describe it" aria-label="Description">${esc(r.text)}</textarea>${upload(r,i)}<button data-remove="${kind}" data-i="${i}">Remove</button></div>`
+    : `<div class="row"><b>${esc(r[key])}</b>${r.title ? `<h3>${esc(r.title)}</h3>` : ''}<div class="text">${esc(r.text)}</div>${past ? picture(r) + `<small>${esc(r.caption)}</small>` : ''}</div>`).join('');
+  if(!editing && !rows) return '';
+  return `<h2>${title}</h2>${rows}${editing ? `<button data-add="${kind}">${add}</button>` : ''}`;
+}
+function render(f){
+  const data = entry(f.code);
+  $('body').innerHTML = (editing
+    ? `<h2>Description</h2><textarea id="desc" rows="5" aria-label="Description">${esc(data.desc)}</textarea>`
+    : `<p class="text">${esc(data.desc) || 'The story of this flag has not been written yet.'}</p>`)
+    + section('symbols', data) + section('history', data)
+    + (editing ? '<p><button id="download">Download stories.json</button></p><p id="status" role="status"></p>' : '');
+  $('body').oninput = e => {
+    const t = e.target;
+    if(t.type === 'file') return;
+    if(t.id === 'desc') data.desc = t.value;
+    else data[t.dataset.k][t.dataset.i][t.dataset.f] = t.value;
+    save(f.code, data);
+  };
+  $('body').onchange = async e => {
+    const file = e.target.files?.[0], i = e.target.dataset.photo;
+    if(!file) return;
+    try {
+      // shrink large photos so they fit in stories.json
+      const pic = await createImageBitmap(file), k = Math.min(1, 1000 / Math.max(pic.width, pic.height));
+      const c = Object.assign(document.createElement('canvas'), {width:pic.width*k, height:pic.height*k});
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(pic,0,0,c.width,c.height);
+      data.history[i].image = c.toDataURL('image/jpeg', .8);
+    } catch { return alert('That image could not be read. Try a JPG or PNG.'); }
+    save(f.code, data);
+    render(f);
+  };
+  $('body').onclick = e => {
+    const {noimg} = e.target.dataset;
+    if(noimg){ delete data.history[noimg].image; save(f.code, data); return render(f); }
+    const {add, remove, i} = e.target.dataset;
+    if(add) data[add].push({});
+    else if(remove && confirm('Remove this entry?')) data[remove].splice(i,1);
+    else {
+      if(e.target.id === 'download'){
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([JSON.stringify({...published, ...drafts}, null, 2)], {type:'application/json'}));
+        link.download = 'stories.json';
+        link.click();
+      }
+      return;
+    }
+    save(f.code, data);
+    render(f);
+  };
+}
+function route(){
+  clearTimeout(timer);
+  const f = flags.find(f => f.id === location.hash.slice(1));
+  $('home').hidden = !!f;
+  $('flag').hidden = !f;
+  if(f){
+    $('flag').innerHTML = `<p><a href="#">Back to the map</a></p><h1>${f.name}</h1><img class="big" src="${img(f,1280)}" alt="Flag of ${f.name}"><section><p>Continent: ${f.region}</p><div id="body"></div></section>`;
+    render(f);
+  }
+  document.title = f ? `${f.name} | Unfurl` : 'Unfurl: every flag has a story';
+  scrollTo(0,0);
+}
+$('q').oninput = () => { list(true); draw(); };
+
+// ISO number for each country code, used to match map shapes
+const nums = Object.fromEntries('dz012 ao024 bj204 bw072 bf854 bi108 cv132 cm120 cf140 td148 km174 cg178 cd180 ci384 dj262 eg818 gq226 er232 sz748 et231 ga266 gm270 gh288 gn324 gw624 ke404 ls426 lr430 ly434 mg450 mw454 ml466 mr478 mu480 ma504 mz508 na516 ne562 ng566 rw646 st678 sn686 sc690 sl694 so706 za710 ss728 sd729 tz834 tg768 tn788 ug800 zm894 zw716 af004 am051 az031 bh048 bd050 bt064 bn096 kh116 cn156 cy196 ge268 in356 id360 ir364 iq368 il376 jp392 jo400 kz398 kw414 kg417 la418 lb422 my458 mv462 mn496 mm104 np524 kp408 om512 pk586 ph608 qa634 sa682 sg702 kr410 lk144 sy760 tj762 th764 tl626 tr792 tm795 ae784 uz860 vn704 ye887 al008 ad020 at040 by112 be056 ba070 bg100 hr191 cz203 dk208 ee233 fi246 fr250 de276 gr300 hu348 is352 ie372 it380 lv428 li438 lt440 lu442 mt470 md498 mc492 me499 nl528 mk807 no578 pl616 pt620 ro642 ru643 sm674 rs688 sk703 si705 es724 se752 ch756 ua804 gb826 ag028 bs044 bb052 bz084 ca124 cr188 cu192 dm212 do214 sv222 gd308 gt320 ht332 hn340 jm388 mx484 ni558 pa591 kn659 lc662 vc670 tt780 us840 ar032 bo068 br076 cl152 co170 ec218 gy328 py600 pe604 sr740 uy858 ve862 au036 fj242 ki296 mh584 fm583 nr520 nz554 pw585 pg598 ws882 sb090 to776 tv798 vu548'.split(' ').map(x => [x.slice(2), x.slice(0,2)]));
+
+const svg = d3.select('#map'), layer = svg.append('g');
+let world, zoom, path;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function animate(d){
+  // use the largest piece, so far-off islands don't spoil the zoom
+  let shape = d;
+  if(d.geometry.type === 'MultiPolygon'){
+    shape = d.geometry.coordinates.map(c => ({type:'Polygon',coordinates:c})).sort((a,b) => path.area(b) - path.area(a))[0];
+  }
+  const [[x0,y0],[x1,y1]] = path.bounds(shape), [cx,cy] = path.centroid(shape);
+  const k = Math.max(1, Math.min(12, .5 / Math.max((x1-x0)/innerWidth, (y1-y0)/innerHeight)));
+  const time = calm.matches ? 0 : 900;
+  svg.transition().duration(time).call(zoom.transform, d3.zoomIdentity.translate(innerWidth/2, innerHeight*.45).scale(k).translate(-cx,-cy));
+  layer.selectAll('.ring').interrupt().remove();
+  if(time) [0,250,500].forEach(delay => layer.append('circle').attr('class','ring').attr('cx',cx).attr('cy',cy).attr('r',0)
+    .transition().delay(delay).duration(900).attr('r', 70/k).style('opacity',0).remove());
+}
+let timer;
+function pick(f){
+  layer.selectAll('.sel').classed('sel', false);
+  layer.selectAll(`[data-id="${f.id}"]`).classed('sel', true);
+}
+function drawMap(){
+  if(!world || $('home').hidden) return;
+  const w = innerWidth, h = innerHeight, W = Math.max(w, h*1.9), H = W/1.9;
+  path = d3.geoPath(d3.geoNaturalEarth1().fitSize([W,H], {type:'Sphere'}));
+  const find = d => flags.find(f => f.code === nums[d.id]);
+  layer.selectAll('*').remove();
+  const tap = sel => sel.attr('data-id', d => find(d)?.id).on('click', (e,d) => { const f = find(d); if(f){ clearTimeout(timer); pick(f); animate(d); timer = setTimeout(() => location.hash = f.id, calm.matches ? 0 : 1100); } });
+  tap(layer.selectAll('path').data(world).join('path').attr('d', path).attr('class', d => find(d) ? 'on' : null));
+  // dots make tiny countries tappable
+  const tiny = world.filter(d => find(d) && path.area(d) < 40);
+  tap(layer.selectAll('circle:not(.ring)').data(tiny).join('circle').attr('class','on').attr('transform', d => `translate(${path.centroid(d)})`));
+  zoom = d3.zoom().scaleExtent([Math.min(1, w/W),40]).extent([[0,0],[w,h]]).translateExtent([[0,0],[W,H]])
+    .on('zoom', e => { layer.attr('transform', e.transform); layer.selectAll('circle:not(.ring)').attr('r', 4/e.transform.k); });
+  svg.call(zoom).call(zoom.transform, d3.zoomIdentity.translate((w-W)/2, (h-H)/2));
+}
+d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json').then(t => {
+  world = topojson.feature(t, t.objects.countries).features.filter(d => d.id !== '010');
+  $('msg').hidden = true;
+  drawMap();
+}).catch(() => $('msg').textContent = 'The map did not load. Check your connection, or use All flags.');
+addEventListener('resize', drawMap);
+addEventListener('hashchange', () => { route(); list(false); drawMap(); });
+draw();
+route();
+fetch('stories.json', {cache:'no-cache'}).then(r => r.ok ? r.json() : {}).then(d => { published = d; route(); }).catch(() => {});
+</script>
+</body>
+</html>
